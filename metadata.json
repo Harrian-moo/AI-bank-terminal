@@ -1,0 +1,6 @@
+{
+  "name": "AI Bank Terminal",
+  "description": "A high-end, futuristic tech-style AI banking demo interface featuring circular compositions and liquid glassmorphism.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
