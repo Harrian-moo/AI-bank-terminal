@@ -1,0 +1,155 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@100;300;400;500&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Microsoft YaHei", "微软雅黑", "Segoe UI", "PingFang SC", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ==========================================
+   一、 字体家族选择与核心排版配置 (System Font Stack & Core Render)
+   ========================================== */
+body {
+  background-color: #F5F5F7; /* Apple Premium Design Palette */
+  color: #1D1D1F; /* International Standard UI Neutral Charcoal Text */
+  overflow-x: hidden;
+  font-family: var(--font-sans);
+  font-size: 16px; /* 默认基准字号 (body-md) */
+  line-height: 1.55; /* 符合黄金视距流线比 $1.5 \sim 1.6$ */
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 强制所有交互及展示元素将“微软雅黑”置于最高渲染优先级 */
+h1, h2, h3, h4, h5, h6, 
+button, input, select, textarea, 
+span, p, div, a, li, label, section, main, header, footer {
+  font-family: "Microsoft YaHei", "微软雅黑", "Segoe UI", "PingFang SC", -apple-system, sans-serif !important;
+}
+
+/* ==========================================
+   二、 高度严谨的主流文字对比色 (A11y / WCAG AA 4.5:1 High Contrast)
+   ========================================== */
+
+/* 强制中性浅色主题下的大范围字颜色映射 */
+.light h1, .light h2, .light h3, .light h4, .light h5, .light h6,
+h1.text-slate-950, h2.text-slate-950, h3.text-slate-950,
+.text-slate-900, .text-gray-900, .text-neutral-900, .text-zinc-900 {
+  color: #1D1D1F !important; /* 国际标准超高对比深中性炭灰黑 */
+}
+
+.text-slate-800, .text-gray-800, .text-neutral-800, .text-zinc-800, .text-zinc-805 {
+  color: #333336 !important; /* 次级重点炭灰，视觉过渡柔和 */
+}
+
+.text-slate-600, .text-gray-600, .text-zinc-600 {
+  color: #515154 !important; /* 柔和辅助说明色 */
+}
+
+/* 保证暗淡环境下高亮要素的高雅中性色 */
+.dark h1, .dark h2, .dark h3, .dark h4 {
+  color: #F5F5F7 !important;
+}
+
+.dark .text-slate-400, .dark .text-zinc-400, .dark .text-neutral-400 {
+  color: #A1A1A6 !important; /* 苹果风格暗色次要信息色 */
+}
+
+/* ==========================================
+   三、 科学字重配置 (Regular, Semi-Bold, Bold Precision Weights)
+   ========================================== */
+button, .btn, [role="button"] {
+  font-weight: 700 !important; /* 加粗按钮强调，极致增加可读交互感 */
+}
+
+/* 环绕星轨交互版块标签极值强化 */
+.orbit-label {
+  font-family: "Microsoft YaHei", "微软雅黑", sans-serif !important;
+  font-weight: 700 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  color: #1D1D1F !important; /* Force standard black globally as requested by user */
+}
+
+.light .orbit-label, .dark .orbit-label {
+  color: #1D1D1F !important; /* Force standard black for both themes */
+}
+
+/* Specific component targets from metadata to ensure elite visual styling and proper font injection */
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(6) > div:nth-of-type(1) > span:nth-of-type(1),
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(3),
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(9) > div:nth-of-type(1) > span:nth-of-type(1),
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(4) > div:nth-of-type(1) > span:nth-of-type(1),
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(5) > div:nth-of-type(1) > span:nth-of-type(1) {
+  font-family: "Microsoft YaHei", "微软雅黑", sans-serif !important;
+  color: #1D1D1F !important;
+  font-weight: 700 !important;
+}
+
+/* ==========================================
+   四、 响应式流体比例尺度 & 阶梯字号优化 (Typographic Scale & Tracking)
+   ========================================== */
+
+/* --- 1. Display & Headings: Tighter lines and negative Letter Spacing --- */
+h1, .text-display, .text-4xl, .text-5xl, .text-6xl {
+  letter-spacing: -0.025em !important; /* 负字距 Negative -2.5%防止大字过散 */
+  line-height: 1.15 !important; /* Heading 推荐倍数 $1.15 \sim 1.2$ */
+}
+
+h2, h3, h4, .text-2xl, .text-3xl {
+  letter-spacing: -0.015em !important; /* 负字距 Negative -1.5% */
+  line-height: 1.25 !important; /* 中标题推荐行高倍数 */
+}
+
+/* --- 2. Custom fluid clamp overrides mapped to the 8px/4px standard --- */
+
+/* text-base: default body (16px scaled up for high density read) */
+.text-base {
+  font-size: 17px !important; 
+  line-height: 1.55 !important;
+}
+
+/* text-sm: sub-body (14px scaled up for responsive screens) */
+.text-sm {
+  font-size: 15px !important;
+  line-height: 1.6 !important;
+}
+
+/* text-xs: captions and descriptions (12px comfortably raised) */
+.text-xs {
+  font-size: 0.88rem !important; /* 14.1px */
+  line-height: 1.65 !important;
+  letter-spacing: 0.015em !important; /* 辅助信息微字距调宽，更利于透气阅读 */
+}
+
+/* micro-tokens with positive Letter Spacing for ultra aesthetics */
+.text-[11px] {
+  font-size: 13.8px !important;
+  line-height: 1.65 !important;
+  letter-spacing: 0.025em !important; /* +2.5% positive tracking */
+}
+
+.text-[10px] {
+  font-size: 13px !important;
+  line-height: 1.7 !important;
+  letter-spacing: 0.035em !important; /* +3.5% positive tracking */
+}
+
+.text-[9px] {
+  font-size: 11.8px !important;
+  line-height: 1.75 !important;
+  letter-spacing: 0.05em !important; /* +5.0% positive tracking for uppercase labels */
+}
+
+.text-[8px] {
+  font-size: 11px !important;
+  line-height: 1.8 !important;
+  letter-spacing: 0.06em !important; /* +6.0% positive tracking for uppercase micro-labels */
+}
+
+/* ==========================================
+   五、 流滑动画与焦点层级提振 (Smooth Interactive Micro-Transitions)
+   ========================================== */
+a, button, .interactive-card, .flip-card {
+  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
