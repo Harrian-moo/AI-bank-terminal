@@ -8,6 +8,8 @@ import { Activity, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Cpu, Finge
 import React, { useState, useEffect } from 'react';
 import BorderGlow from './components/BorderGlow';
 import { FlipCard } from '@/components/animate-ui/components/community/flip-card';
+import { persistedImageUrls } from './persistedImageUrls';
+import { persistedSlideText } from './persistedSlideText';
 // @ts-ignore
 import page0Slide0Image from './assets/images/regenerated_image_1781781831485.png';
 
@@ -44,6 +46,104 @@ const safeConfirm = (msg: string): boolean => {
     console.warn("window.confirm is blocked in this environment, auto-confirming:", e);
     return true; // Auto-confirm fallback when blocked in sandboxed iframe
   }
+};
+
+const getPersistedImageUrl = (key: string, fallback: string) => {
+  return persistedImageUrls[key] || fallback;
+};
+
+const applyPersistedImageArray = (values: string[], prefix: string) => {
+  return values.map((value, index) => getPersistedImageUrl(`${prefix}.${index}`, value));
+};
+
+const applyPersistedSlideImages = <T extends { url: string }>(slides: T[], prefix: string): T[] => {
+  return slides.map((slide, index) => ({
+    ...slide,
+    url: getPersistedImageUrl(`${prefix}.${index}`, slide.url),
+  }));
+};
+
+const applyPersistedSlideText = <T extends { title: string; desc?: string }>(slides: T[], prefix: string): T[] => {
+  return slides.map((slide, index) => {
+    const text = persistedSlideText[`${prefix}.${index}`];
+    if (!text) {
+      return slide;
+    }
+
+    return {
+      ...slide,
+      title: typeof text.title === 'string' && text.title.trim() ? text.title : slide.title,
+      ...(typeof text.desc === 'string' ? { desc: text.desc } : {}),
+    };
+  });
+};
+
+const applyPersistedBenchmarkImages = <T extends { cards: Array<{ img: string }> }>(tabs: T[]): T[] => {
+  return tabs.map((tab, tabIndex) => ({
+    ...tab,
+    cards: tab.cards.map((card, cardIndex) => ({
+      ...card,
+      img: getPersistedImageUrl(`benchmark.${tabIndex}.${cardIndex}`, card.img),
+    })),
+  }));
+};
+
+const persistImageSourceInCode = async (key: string, source: string): Promise<string> => {
+  const trimmedSource = source.trim();
+  if (!trimmedSource) {
+    return source;
+  }
+
+  try {
+    const response = await fetch('/api/persist-image-source', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, source: trimmedSource }),
+    });
+
+    if (!response.ok) {
+      throw new Error(await response.text());
+    }
+
+    const data = await response.json();
+    return typeof data.url === 'string' ? data.url : trimmedSource;
+  } catch (error) {
+    console.warn('Failed to persist image source into app code:', error);
+    return trimmedSource;
+  }
+};
+
+const persistSlideTextInCode = async (key: string, title: string, desc: string) => {
+  try {
+    const response = await fetch('/api/persist-slide-text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, title, desc }),
+    });
+
+    if (!response.ok) {
+      throw new Error(await response.text());
+    }
+  } catch (error) {
+    console.warn('Failed to persist slide text into app code:', error);
+  }
+};
+
+const getBlueprintImageKey = (mode: 'layout' | 'flow', index: number | null) => {
+  return index === null ? `blueprint.${mode}.standalone` : `blueprint.${mode}.${index}`;
+};
+
+const getHallSlideImageKey = (pageIndex: number, slideIndex: number) => {
+  return `hall.${pageIndex}.${slideIndex}`;
+};
+
+const getEnterpriseSlideDescription = (slide: { desc?: string } | undefined) => {
+  return slide?.desc || "";
+};
+
+const getEnterpriseSlideDisplayDescription = (slide: { desc?: string } | undefined) => {
+  const description = getEnterpriseSlideDescription(slide).trim();
+  return description || "暂无说明";
 };
 
 const ORBIT_ITEMS = [
@@ -93,6 +193,8 @@ const SPACE_SLIDES = [
   }
 ];
 
+const BLANK_ENTERPRISE_SLIDE_IMAGE = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjkwMCIgdmlld0JveD0iMCAwIDE2MDAgOTAwIj48cmVjdCB3aWR0aD0iMTYwMCIgaGVpZ2h0PSI5MDAiIHJ4PSI0OCIgZmlsbD0iI2Y1ZjVmNSIvPjwvc3ZnPg==";
+
 const ENTERPRISE_SLIDES = [
   {
     url: page0Slide0Image,
@@ -121,6 +223,16 @@ const ENTERPRISE_SLIDES = [
   {
     url: "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E9%93%B6%E4%BC%81%E6%99%BA%E8%81%94-%E5%B0%81.png",
     title: "银企智联平台合作体验"
+  },
+  {
+    url: BLANK_ENTERPRISE_SLIDE_IMAGE,
+    title: "空白图片 8",
+    desc: ""
+  },
+  {
+    url: BLANK_ENTERPRISE_SLIDE_IMAGE,
+    title: "空白图片 9",
+    desc: ""
   }
 ];
 
@@ -542,13 +654,13 @@ export default function App() {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          return applyPersistedBenchmarkImages(parsed);
         }
       } catch (e) {
         console.error("Failed to load benchmark tabs from localStorage:", e);
       }
     }
-    return BENCHMARK_TABS;
+    return applyPersistedBenchmarkImages(BENCHMARK_TABS);
   });
 
   // Track currently editing card: { tabIdx: number, cardIdx: number } | null
@@ -559,11 +671,11 @@ export default function App() {
 
   const [silverSlideshowOpen, setSilverSlideshowOpen] = useState(false);
   const [activeSilverSlide, setActiveSilverSlide] = useState(0);
-  const [drawerPage, setDrawerPage] = useState(0); // 0 = 智慧大厅全景（首家AI银行）, 1 = 科技金融, 2 = 数字金融, 3 = 绿色金融, 4 = 普惠金融, 5 = 养老服务, 6 = 贵宾服务区
+  const [drawerPage, setDrawerPage] = useState(0); // 0 = 智慧大厅全景（首家AI银行）, 1 = 科技金融, 2 = 财富头等舱, 3 = 远程服务舱, 4 = 科技未来舱
   const [layoutActiveAccordion, setLayoutActiveAccordion] = useState<number | null>(null); // Active floor plan menu on page 0
   const [blueprintImages, setBlueprintImages] = useState<string[]>(() => {
     const saved = safeLocalStorage.getItem("blueprintImages");
-    const defaults = [
+    const defaults = applyPersistedImageArray([
       page0Slide0Image, // 0. 潮涌工行·品牌迎宾 (AI智慧大厅全景图原图)
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E9%93%B6%E5%8F%91%E7%A9%BA%E9%97%B41%20(2).png", // 1. 潮润万家·便民服务
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E4%B8%AA%E8%B4%B71.jpg", // 2. 潮创未来·个贷中心
@@ -571,7 +683,7 @@ export default function App() {
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E7%A7%91%E6%8A%80%E9%87%91%E8%9E%8D2.png", // 4. 潮起之江·科技金融
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg", // 5. 潮享生活·咖啡金融
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%B4%B5%E9%87%91%E5%B1%9E%E7%A9%BA%E9%97%B4.jpg" // 6. 潮聚雅集·贵宾服务
-    ];
+    ], 'blueprint.layout');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -583,7 +695,7 @@ export default function App() {
           if (next.length > 7) {
             next.splice(7);
           }
-          return next;
+          return applyPersistedImageArray(next, 'blueprint.layout');
         }
       } catch (e) {
         console.error(e);
@@ -593,14 +705,14 @@ export default function App() {
   });
   const [blueprintMode, setBlueprintMode] = useState<'layout' | 'flow'>('layout');
   const [standaloneLayoutImg, setStandaloneLayoutImg] = useState<string>(() => {
-    return safeLocalStorage.getItem("standaloneLayoutImg") || "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg";
+    return getPersistedImageUrl("blueprint.layout.standalone", safeLocalStorage.getItem("standaloneLayoutImg") || "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg");
   });
   const [standaloneFlowImg, setStandaloneFlowImg] = useState<string>(() => {
-    return safeLocalStorage.getItem("standaloneFlowImg") || "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%BF%8E%E5%AE%BE-%E7%BD%91%E7%82%B9%E5%AF%BC%E8%A7%88.png";
+    return getPersistedImageUrl("blueprint.flow.standalone", safeLocalStorage.getItem("standaloneFlowImg") || "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%BF%8E%E5%AE%BE-%E7%BD%91%E7%82%B9%E5%AF%BC%E8%A7%88.png");
   });
   const [blueprintFlowImages, setBlueprintFlowImages] = useState<string[]>(() => {
     const saved = safeLocalStorage.getItem("blueprintFlowImages");
-    const defaults = [
+    const defaults = applyPersistedImageArray([
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%BF%8E%E5%AE%BE-%E7%BD%91%E7%82%B9%E5%AF%BC%E8%A7%88.png", // 0. 品牌迎宾 动线
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E9%93%B6%E5%8F%91-%E9%A6%96%E9%A1%B5.png", // 1. 便民服务 动线
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E4%B8%AA%E8%B4%B72.jpg", // 2. 个贷中心 动线
@@ -608,7 +720,7 @@ export default function App() {
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E7%A7%91%E6%8A%80%E9%87%91%E8%9E%8D2.png", // 4. 科技金融 动线
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg", // 5. 咖啡金融 动线
       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%B4%B5%E9%87%91%E5%B1%9E%E7%A9%BA%E9%97%B42.jpg" // 6. 贵宾服务 动线
-    ];
+    ], 'blueprint.flow');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -620,7 +732,7 @@ export default function App() {
           if (next.length > 7) {
             next.splice(7);
           }
-          return next;
+          return applyPersistedImageArray(next, 'blueprint.flow');
         }
       } catch (e) {
         console.error(e);
@@ -641,19 +753,18 @@ export default function App() {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          if (parsed.length >= 7) {
-            return parsed;
-          } else {
-            const next = [...parsed];
-            while (next.length < 7) {
-              next.push(ENTERPRISE_SLIDES[next.length]);
-            }
-            return next;
+          const next = [...parsed];
+          while (next.length < ENTERPRISE_SLIDES.length) {
+            next.push(ENTERPRISE_SLIDES[next.length]);
           }
+          if (next.length > ENTERPRISE_SLIDES.length) {
+            next.splice(ENTERPRISE_SLIDES.length);
+          }
+          return applyPersistedSlideText(applyPersistedSlideImages(next, 'hall.1'), 'hall.1');
         }
       } catch (e) { console.error(e); }
     }
-    return ENTERPRISE_SLIDES;
+    return applyPersistedSlideText(applyPersistedSlideImages(ENTERPRISE_SLIDES, 'hall.1'), 'hall.1');
   });
 
   const [digitalSlides, setDigitalSlides] = useState(() => {
@@ -663,50 +774,50 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           if (parsed.length >= 7) {
-            return parsed;
+            return applyPersistedSlideImages(parsed, 'hall.2');
           } else {
             const next = [...parsed];
             while (next.length < 7) {
               next.push(DIGITAL_SLIDES[next.length]);
             }
-            return next;
+            return applyPersistedSlideImages(next, 'hall.2');
           }
         }
       } catch (e) { console.error(e); }
     }
-    return DIGITAL_SLIDES;
+    return applyPersistedSlideImages(DIGITAL_SLIDES, 'hall.2');
   });
 
   const [spaceSlides, setSpaceSlides] = useState(() => {
     const saved = safeLocalStorage.getItem("hall_space_slides");
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { console.error(e); }
+      try { return applyPersistedSlideImages(JSON.parse(saved), 'hall.3'); } catch (e) { console.error(e); }
     }
-    return SPACE_SLIDES;
+    return applyPersistedSlideImages(SPACE_SLIDES, 'hall.3');
   });
 
   const [loanSlides, setLoanSlides] = useState(() => {
     const saved = safeLocalStorage.getItem("hall_loan_slides");
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { console.error(e); }
+      try { return applyPersistedSlideImages(JSON.parse(saved), 'hall.4'); } catch (e) { console.error(e); }
     }
-    return LOAN_SLIDES;
+    return applyPersistedSlideImages(LOAN_SLIDES, 'hall.4');
   });
 
   const [elderlySlides, setElderlySlides] = useState(() => {
     const saved = safeLocalStorage.getItem("hall_elderly_slides");
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { console.error(e); }
+      try { return applyPersistedSlideImages(JSON.parse(saved), 'hall.5'); } catch (e) { console.error(e); }
     }
-    return ELDERLY_SLIDES;
+    return applyPersistedSlideImages(ELDERLY_SLIDES, 'hall.5');
   });
 
   const [vipSlides, setVipSlides] = useState(() => {
     const saved = safeLocalStorage.getItem("hall_vip_slides");
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { console.error(e); }
+      try { return applyPersistedSlideImages(JSON.parse(saved), 'hall.6'); } catch (e) { console.error(e); }
     }
-    return VIP_SLIDES;
+    return applyPersistedSlideImages(VIP_SLIDES, 'hall.6');
   });
 
   // Slide editor states
@@ -714,13 +825,17 @@ export default function App() {
     pageIndex: number;
     slideIndex: number;
     title: string;
+    desc?: string;
     url: string;
   } | null>(null);
+  const [slideEditTitleInput, setSlideEditTitleInput] = useState("");
+  const [slideEditDescInput, setSlideEditDescInput] = useState("");
   const [slideEditUrlInput, setSlideEditUrlInput] = useState("");
   const slideFileInputRef = React.useRef<HTMLInputElement>(null);
   const [slideSubmitMessage, setSlideSubmitMessage] = useState<string | null>(null);
 
   const [activeSlide0, setActiveSlide0] = useState(0); // Enterprise slide index
+  const [expandedEnterpriseSlide, setExpandedEnterpriseSlide] = useState<number | null>(null);
   const [activeSlide1, setActiveSlide1] = useState(0); // Loans slide index
   const [activeSlide2, setActiveSlide2] = useState(0); // Slide 2 index
   const [activeSlide3, setActiveSlide3] = useState(0); // Slide 3 index
@@ -1009,7 +1124,7 @@ export default function App() {
   const handleDrawerWheel = (e: React.WheelEvent) => {
     if (isWheeling) return;
     if (e.deltaY > 40) {
-      if (drawerPage < 6) {
+      if (drawerPage < 4) {
         setIsWheeling(true);
         setDrawerPage(prev => prev + 1);
         setTimeout(() => setIsWheeling(false), 900);
@@ -1652,12 +1767,12 @@ export default function App() {
 
                 {/* Sliding inner container */}
                 <motion.div
-                  animate={{ y: `-${drawerPage * (100 / 7)}%` }}
+                  animate={{ y: `-${drawerPage * (100 / 5)}%` }}
                   transition={{ type: "spring", damping: 28, stiffness: 180 }}
-                  className="w-full h-[700%] flex flex-col items-center"
+                  className="w-full h-[500%] flex flex-col items-center"
                 >
                   {/* ================= PAGE 0: 智慧大厅全景（首家AI银行） ================= */}
-                  <div className="w-full h-1/7 flex flex-row relative select-none overflow-hidden">
+                  <div className="w-full h-1/5 flex flex-row relative select-none overflow-hidden">
                     {/* Left Side: Scaled elegant containing layout for the floor plan image and the title */}
                     <div className="w-[68%] h-full flex flex-col justify-between pl-14 pr-6 py-12 relative">
                       {/* Top Header Labeling Section (Moved to the left-hand column) */}
@@ -1769,9 +1884,9 @@ export default function App() {
                                     animate={{ opacity: 1, scale: 1 }}
                                     exit={{ opacity: 0, scale: 0.95 }}
                                     onClick={(e) => e.stopPropagation()}
-                                    className="absolute inset-4 z-50 flex flex-col items-center justify-center p-6 bg-white/95 dark:bg-[#0e0e11]/95 backdrop-blur-md rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 shadow-2xl"
+                                    className="absolute inset-4 z-50 flex flex-col items-center justify-start p-4 bg-white/95 dark:bg-[#0e0e11]/95 backdrop-blur-md rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 shadow-2xl overflow-y-auto scrollbar-none"
                                   >
-                                    <div className="w-full max-w-sm space-y-5">
+                                    <div className="w-full max-w-sm min-h-min space-y-4">
                                       <div className="text-center space-y-1">
                                         <h3 className={`text-md font-light tracking-widest ${theme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
                                           {layoutActiveAccordion !== null
@@ -1795,7 +1910,7 @@ export default function App() {
                                           </label>
                                           <button
                                             onClick={() => fileInputRef.current?.click()}
-                                            className="w-full flex flex-col items-center justify-center py-4 px-3 border border-dashed border-neutral-300 dark:border-neutral-700 hover:border-[#E30013]/60 dark:hover:border-[#E30013]/60 rounded-xl transition-colors bg-neutral-50/50 dark:bg-neutral-900/30 cursor-pointer text-neutral-600 dark:text-neutral-400 group"
+                                            className="w-full flex flex-col items-center justify-center py-3 px-3 border border-dashed border-neutral-300 dark:border-neutral-700 hover:border-[#E30013]/60 dark:hover:border-[#E30013]/60 rounded-xl transition-colors bg-neutral-50/50 dark:bg-neutral-900/30 cursor-pointer text-neutral-600 dark:text-neutral-400 group"
                                           >
                                             <Camera className="w-5 h-5 text-neutral-400 group-hover:text-[#E30013] mb-1 transition-colors" />
                                             <span className="text-[11px] font-medium">选择本地图片文件</span>
@@ -1833,6 +1948,7 @@ export default function App() {
                                                       if (ctx) {
                                                         ctx.drawImage(img, 0, 0, width, height);
                                                         const newVal = canvas.toDataURL('image/jpeg', 0.7);
+                                                        setBlueprintPreviewImage(newVal);
                                                         if (blueprintMode === 'layout') {
                                                           if (layoutActiveAccordion !== null) {
                                                             setBlueprintImages(prev => {
@@ -1861,6 +1977,7 @@ export default function App() {
                                                       }
                                                     };
                                                     img.onerror = () => {
+                                                      setBlueprintPreviewImage(rawVal);
                                                       if (blueprintMode === 'layout') {
                                                         if (layoutActiveAccordion !== null) {
                                                           setBlueprintImages(prev => {
@@ -1950,34 +2067,38 @@ export default function App() {
                                       </div>
 
                                       {/* Action Buttons: Submit (Save Pinned) / Cancel / Restore Defaults */}
-                                      <div className="flex flex-col gap-2 pt-3 border-t border-neutral-100 dark:border-neutral-900">
+                                      <div className="sticky bottom-0 flex flex-col gap-2 pt-3 pb-1 border-t border-neutral-100 dark:border-neutral-900 bg-white/95 dark:bg-[#0e0e11]/95 backdrop-blur-md">
                                         <button
-                                          onClick={() => {
+                                          onClick={async () => {
                                             const finalImg = blueprintPreviewImage || blueprintUrlInput.trim();
                                             if (finalImg) {
+                                              const persistedImg = await persistImageSourceInCode(
+                                                getBlueprintImageKey(blueprintMode, layoutActiveAccordion),
+                                                finalImg,
+                                              );
                                               if (blueprintMode === 'layout') {
                                                 if (layoutActiveAccordion !== null) {
                                                   setBlueprintImages(prev => {
                                                     const next = [...prev];
-                                                    next[layoutActiveAccordion] = finalImg;
+                                                    next[layoutActiveAccordion] = persistedImg;
                                                     safeLocalStorage.setItem("blueprintImages", JSON.stringify(next));
                                                     return next;
                                                   });
                                                 } else {
-                                                  setStandaloneLayoutImg(finalImg);
-                                                  safeLocalStorage.setItem("standaloneLayoutImg", finalImg);
+                                                  setStandaloneLayoutImg(persistedImg);
+                                                  safeLocalStorage.setItem("standaloneLayoutImg", persistedImg);
                                                 }
                                               } else {
                                                 if (layoutActiveAccordion !== null) {
                                                   setBlueprintFlowImages(prev => {
                                                     const next = [...prev];
-                                                    next[layoutActiveAccordion] = finalImg;
+                                                    next[layoutActiveAccordion] = persistedImg;
                                                     safeLocalStorage.setItem("blueprintFlowImages", JSON.stringify(next));
                                                     return next;
                                                   });
                                                 } else {
-                                                  setStandaloneFlowImg(finalImg);
-                                                  safeLocalStorage.setItem("standaloneFlowImg", finalImg);
+                                                  setStandaloneFlowImg(persistedImg);
+                                                  safeLocalStorage.setItem("standaloneFlowImg", persistedImg);
                                                 }
                                               }
                                             }
@@ -1997,7 +2118,7 @@ export default function App() {
 
                                         <div className="flex gap-2">
                                           <button
-                                            onClick={() => {
+                                            onClick={async () => {
                                               setBlueprintUrlInput("");
                                               setBlueprintPreviewImage(null);
                                               setIsEditingBlueprint(false);
@@ -2008,7 +2129,7 @@ export default function App() {
                                           </button>
                                           
                                           <button
-                                            onClick={() => {
+                                            onClick={async () => {
                                               const confirmMsg = layoutActiveAccordion !== null
                                                 ? "确定要清除该区域自定义设置，恢复初始预设吗？"
                                                 : "确定要清除总体自定义设置，恢复初始预设吗？";
@@ -2024,16 +2145,21 @@ export default function App() {
                                                       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg",
                                                       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%B4%B5%E9%87%91%E5%B1%9E%E7%A9%BA%E9%97%B4.jpg"
                                                     ][layoutActiveAccordion];
+                                                    const persistedDefaultLayoutImg = await persistImageSourceInCode(
+                                                      getBlueprintImageKey('layout', layoutActiveAccordion),
+                                                      defaultLayoutImg,
+                                                    );
                                                     setBlueprintImages(prev => {
                                                       const next = [...prev];
-                                                      next[layoutActiveAccordion] = defaultLayoutImg;
+                                                      next[layoutActiveAccordion] = persistedDefaultLayoutImg;
                                                       safeLocalStorage.setItem("blueprintImages", JSON.stringify(next));
                                                       return next;
                                                     });
                                                   } else {
                                                     const defaultImg = "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg";
-                                                    setStandaloneLayoutImg(defaultImg);
-                                                    safeLocalStorage.setItem("standaloneLayoutImg", defaultImg);
+                                                    const persistedDefaultImg = await persistImageSourceInCode(getBlueprintImageKey('layout', null), defaultImg);
+                                                    setStandaloneLayoutImg(persistedDefaultImg);
+                                                    safeLocalStorage.setItem("standaloneLayoutImg", persistedDefaultImg);
                                                   }
                                                 } else {
                                                   if (layoutActiveAccordion !== null) {
@@ -2046,16 +2172,21 @@ export default function App() {
                                                       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E5%8E%85%E5%A0%82%E7%A9%BA%E9%97%B4.jpg",
                                                       "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%B4%B5%E9%87%91%E5%B1%9E%E7%A9%BA%E9%97%B42.jpg"
                                                     ][layoutActiveAccordion];
+                                                    const persistedDefaultFlowImg = await persistImageSourceInCode(
+                                                      getBlueprintImageKey('flow', layoutActiveAccordion),
+                                                      defaultFlowImg,
+                                                    );
                                                     setBlueprintFlowImages(prev => {
                                                       const next = [...prev];
-                                                      next[layoutActiveAccordion] = defaultFlowImg;
+                                                      next[layoutActiveAccordion] = persistedDefaultFlowImg;
                                                       safeLocalStorage.setItem("blueprintFlowImages", JSON.stringify(next));
                                                       return next;
                                                     });
                                                   } else {
                                                     const defaultImg = "https://raw.githubusercontent.com/Harrian-moo/design-assets/main/images/AI%20BANK/%E8%BF%8E%E5%AE%BE-%E7%BD%91%E7%82%B9%E5%AF%BC%E8%A7%88.png";
-                                                    setStandaloneFlowImg(defaultImg);
-                                                    safeLocalStorage.setItem("standaloneFlowImg", defaultImg);
+                                                    const persistedDefaultImg = await persistImageSourceInCode(getBlueprintImageKey('flow', null), defaultImg);
+                                                    setStandaloneFlowImg(persistedDefaultImg);
+                                                    safeLocalStorage.setItem("standaloneFlowImg", persistedDefaultImg);
                                                   }
                                                 }
                                                 const resetLabel = layoutActiveAccordion !== null ? "该区域" : "总体";
@@ -2207,7 +2338,7 @@ export default function App() {
                   </div>
 
                   {/* ================= PAGE 1: 科技金融 ================= */}
-                  <div className="w-full h-1/7 relative select-none overflow-hidden flex flex-col">
+                  <div className="w-full h-1/5 relative select-none overflow-hidden flex flex-col">
                     {/* Full-bleed Slideshow Component */}
                     <div className="absolute inset-0 w-full h-full z-0">
                       <motion.div 
@@ -2245,12 +2376,16 @@ export default function App() {
                           <button
                             onClick={() => {
                               const currentSlide = enterpriseSlides[activeSlide0];
+                              const currentDesc = getEnterpriseSlideDescription(currentSlide);
                               setEditingSlideInfo({
                                 pageIndex: 1,
                                 slideIndex: activeSlide0,
                                 title: currentSlide.title,
+                                desc: currentDesc,
                                 url: currentSlide.url
                               });
+                              setSlideEditTitleInput(currentSlide.title);
+                              setSlideEditDescInput(currentDesc);
                               setSlideEditUrlInput(currentSlide.url);
                             }}
                             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-full bg-[#E30013]/90 hover:bg-[#E30013] text-white shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 cursor-pointer"
@@ -2277,9 +2412,35 @@ export default function App() {
                           <ChevronRight size={16} strokeWidth={2} />
                         </button>
 
-                        {/* Left overlay slide descriptions */}
-                        <div className="absolute top-6 left-6 z-20 bg-black/65 text-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-full text-[10px] font-bold tracking-widest uppercase shadow-md border border-white/10">
-                          {enterpriseSlides[activeSlide0]?.title}
+                        {/* Left overlay slide action and transparent description */}
+                        <div className="absolute top-6 left-6 z-20 w-[150px]">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedEnterpriseSlide((prev) => prev === activeSlide0 ? null : activeSlide0);
+                            }}
+                            className="w-full h-8 flex items-center justify-between gap-2 bg-neutral-900/78 hover:bg-neutral-900/88 text-white backdrop-blur-md px-3.5 rounded-full text-[11px] font-bold tracking-wider shadow-md border border-white/10 transition-all duration-300 cursor-pointer"
+                          >
+                            <span className="truncate">{enterpriseSlides[activeSlide0]?.title}</span>
+                            {expandedEnterpriseSlide === activeSlide0 ? (
+                              <ChevronUp size={13} strokeWidth={2.5} className="shrink-0 text-white/95" />
+                            ) : (
+                              <ChevronDown size={13} strokeWidth={2.5} className="shrink-0 text-white/95" />
+                            )}
+                          </button>
+                          <AnimatePresence>
+                            {expandedEnterpriseSlide === activeSlide0 && (
+                              <motion.div
+                                initial={{ opacity: 0, y: -4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -4 }}
+                                transition={{ duration: 0.18 }}
+                                className="mt-2 min-h-10 w-full rounded-xl bg-neutral-500/45 backdrop-blur-md px-3.5 py-2.5 text-[11px] leading-relaxed text-white/95 font-medium shadow-md border border-white/5"
+                              >
+                                {getEnterpriseSlideDisplayDescription(enterpriseSlides[activeSlide0])}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
 
                         {/* Numeric tracking dots */}
@@ -2315,16 +2476,16 @@ export default function App() {
                   </div>
 
                   {/* ================= PAGE 2: 业务办理 ================= */}
-                  <div className="w-full max-w-5xl h-1/7 flex flex-col justify-between p-8 relative select-none overflow-hidden">
+                  <div className="w-full max-w-5xl h-1/5 flex flex-col justify-start gap-3 p-8 relative select-none overflow-hidden">
                     {/* Drawer Heading Segment */}
                     <div className="shrink-0 pr-6">
                       <div className="flex justify-between items-start mb-3">
                         <div>
                           <h1 className={`font-extralight tracking-tight text-2xl leading-none transition-colors duration-300 ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
-                            业务办理
+                            财富头等舱
                           </h1>
                           <p className={`text-[10px] uppercase tracking-[0.25em] font-bold mt-2 transition-colors duration-300 ${theme === 'dark' ? 'text-neutral-500' : 'text-gray-400'}`}>
-                            Business Transactions
+                            Wealth First Class
                           </p>
                         </div>
                         
@@ -2342,12 +2503,12 @@ export default function App() {
                       </div>
 
                       <p className={`text-xs mt-3 font-normal leading-relaxed transition-colors duration-300 ${theme === 'dark' ? 'text-neutral-400' : 'text-gray-500'}`}>
-                        全面展示数字化转型与数智运营成果，数据驱动智慧分析、智能调度及驾驶舱精细化管理。
+                        聚焦财富管理与贵宾服务体验，呈现专属咨询、资产配置与智能化服务场景。
                       </p>
                     </div>
 
                     {/* Slider Component embedding slideshow display */}
-                    <div className="w-full aspect-video relative my-4 shrink-0 pr-6">
+                    <div className="w-full max-w-[880px] h-[42vh] max-h-[420px] min-h-[300px] relative my-2 shrink pr-6 mx-auto">
                       <motion.div 
                         initial={{ opacity: 0, scale: 0.98 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -2375,11 +2536,10 @@ export default function App() {
                                 src={slide.url}
                                 alt={slide.title}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                className="w-full h-full object-contain rounded-[22px] transition-opacity duration-700"
                               />
                             </motion.div>
                           ))}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none z-10" />
                         </div>
 
                         {/* Interactive Edit Button Overlay */}
@@ -2486,17 +2646,17 @@ export default function App() {
                     <div className="pt-2 pr-6" />
                   </div>
 
-                  {/* ================= PAGE 3: 绿色金融 ================= */}
-                  <div className="w-full max-w-5xl h-1/7 flex flex-col justify-between p-8 relative select-none overflow-hidden">
+                  {/* ================= PAGE 3: 远程服务舱 ================= */}
+                  <div className="w-full max-w-5xl h-1/5 flex flex-col justify-start gap-3 p-8 relative select-none overflow-hidden">
                     {/* Drawer Heading Segment */}
                     <div className="shrink-0 pr-6">
                       <div className="flex justify-between items-start mb-3">
                         <div>
                           <h1 className={`font-extralight tracking-tight text-2xl leading-none transition-colors duration-300 ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
-                            绿色金融
+                            远程服务舱
                           </h1>
                           <p className={`text-[10px] uppercase tracking-[0.25em] font-bold mt-2 transition-colors duration-300 ${theme === 'dark' ? 'text-neutral-500' : 'text-gray-400'}`}>
-                            Green Finance
+                            Remote Service Cabin
                           </p>
                         </div>
                         
@@ -2514,12 +2674,12 @@ export default function App() {
                       </div>
 
                       <p className={`text-xs mt-3 font-normal leading-relaxed transition-colors duration-300 ${theme === 'dark' ? 'text-neutral-400' : 'text-gray-500'}`}>
-                        全方位展示绿色低碳业务，融合新能源投融资、碳减排支持工具及可持续金融体验。
+                        集成远程柜员、视频连线与智能协同服务，提供跨空间、高效率的金融办理体验。
                       </p>
                     </div>
 
                     {/* Slider Component embedding slideshow display */}
-                    <div className="w-full aspect-video relative my-4 shrink-0 pr-6">
+                    <div className="w-full max-w-[880px] h-[42vh] max-h-[420px] min-h-[300px] relative my-2 shrink pr-6 mx-auto">
                       <motion.div 
                         initial={{ opacity: 0, scale: 0.98 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -2547,11 +2707,10 @@ export default function App() {
                                 src={slide.url}
                                 alt={slide.title}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                className="w-full h-full object-contain rounded-[22px] transition-opacity duration-700"
                               />
                             </motion.div>
                           ))}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none z-10" />
                         </div>
 
                         {/* Interactive Edit Button Overlay */}
@@ -2646,7 +2805,7 @@ export default function App() {
                         }`}
                       >
                         <ChevronUp size={11} strokeWidth={2.5} className="text-[#E30013]" />
-                        <span>向上滑动或点击：业务办理</span>
+                        <span>向上滑动或点击：财富头等舱</span>
                       </button>
                     </div>
 
@@ -2666,17 +2825,17 @@ export default function App() {
                     <div className="pt-2 pr-6" />
                   </div>
 
-                  {/* ================= PAGE 4: 普惠金融 ================= */}
-                  <div className="w-full max-w-5xl h-1/7 flex flex-col justify-between p-8 relative select-none overflow-hidden">
+                  {/* ================= PAGE 4: 科技未来舱 ================= */}
+                  <div className="w-full max-w-5xl h-1/5 flex flex-col justify-start gap-3 p-8 relative select-none overflow-hidden">
                     {/* Drawer Heading Segment */}
                     <div className="shrink-0 pr-6">
                       <div className="flex justify-between items-start mb-3">
                         <div>
                           <h1 className={`font-extralight tracking-tight text-2xl leading-none transition-colors duration-300 ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
-                            普惠金融
+                            科技未来舱
                           </h1>
                           <p className={`text-[10px] uppercase tracking-[0.25em] font-bold mt-2 transition-colors duration-300 ${theme === 'dark' ? 'text-neutral-500' : 'text-gray-400'}`}>
-                            Personal Loans
+                            Future Technology Cabin
                           </p>
                         </div>
                         
@@ -2694,12 +2853,12 @@ export default function App() {
                       </div>
 
                       <p className={`text-xs mt-3 font-normal leading-relaxed transition-colors duration-300 ${theme === 'dark' ? 'text-neutral-400' : 'text-gray-500'}`}>
-                        基于大数据智能评估，为小微企业、三农领域及普惠大众提供精准、温度与高效的陪伴式金融服务。
+                        展示科技金融创新场景、智能服务终端与未来化交互体验，呈现面向未来的金融服务空间。
                       </p>
                     </div>
 
                     {/* Slider Component embedding slideshow display */}
-                    <div className="w-full aspect-video relative my-4 shrink-0 pr-6">
+                    <div className="w-full max-w-[880px] h-[42vh] max-h-[420px] min-h-[300px] relative my-2 shrink pr-6 mx-auto">
                       <motion.div 
                         initial={{ opacity: 0, scale: 0.98 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -2727,11 +2886,10 @@ export default function App() {
                                 src={slide.url}
                                 alt={slide.title}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                className="w-full h-full object-contain rounded-[22px] transition-opacity duration-700"
                               />
                             </motion.div>
                           ))}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none z-10" />
                         </div>
 
                         {/* Interactive Edit Button Overlay */}
@@ -2820,7 +2978,7 @@ export default function App() {
                         }`}
                       >
                         <ChevronUp size={11} strokeWidth={2.5} className="text-[#E30013]" />
-                        <span>向上滑动或点击：绿色金融</span>
+                        <span>向上滑动或点击：远程服务舱</span>
                       </button>
                     </div>
 
@@ -2841,7 +2999,7 @@ export default function App() {
                   </div>
 
                   {/* ================= PAGE 5: 养老金融 ================= */}
-                  <div className="w-full max-w-5xl h-1/7 flex flex-col justify-between p-8 relative select-none overflow-hidden">
+                  <div className="hidden">
                     {/* Drawer Heading Segment */}
                     <div className="shrink-0 pr-6">
                       <div className="flex justify-between items-start mb-3">
@@ -2994,7 +3152,7 @@ export default function App() {
                         }`}
                       >
                         <ChevronUp size={11} strokeWidth={2.5} className="text-[#E30013]" />
-                        <span>向上滑动或点击：普惠金融</span>
+                        <span>向上滑动或点击：科技未来舱</span>
                       </button>
                     </div>
 
@@ -3015,7 +3173,7 @@ export default function App() {
                   </div>
 
                   {/* ================= PAGE 6: 贵宾服务区 ================= */}
-                  <div className="w-full max-w-5xl h-1/7 flex flex-col justify-between p-8 relative select-none overflow-hidden">
+                  <div className="hidden">
                     {/* Drawer Heading Segment */}
                     <div className="shrink-0 pr-6">
                       <div className="flex justify-between items-start mb-3">
@@ -3197,7 +3355,7 @@ export default function App() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    className="fixed inset-0 bg-black/60 backdrop-blur-md z-50 flex items-center justify-center p-4"
+                    className="fixed inset-0 bg-black/60 backdrop-blur-md z-50 flex items-start justify-center p-3 overflow-hidden"
                     onClick={() => setEditingSlideInfo(null)}
                   >
                     <motion.div
@@ -3205,96 +3363,129 @@ export default function App() {
                       animate={{ scale: 1, y: 0 }}
                       exit={{ scale: 0.95, y: 15 }}
                       transition={{ type: "spring", damping: 25, stiffness: 220 }}
-                      className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl w-full max-w-md shadow-2xl p-6 relative overflow-hidden text-left"
+                      className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl w-full max-w-md h-[92vh] max-h-[720px] shadow-2xl relative overflow-hidden text-left flex flex-col"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {/* Close modal button */}
                       <button
                         onClick={() => setEditingSlideInfo(null)}
-                        className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition-colors cursor-pointer"
+                        className="absolute top-4 right-4 z-20 p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition-colors cursor-pointer"
                       >
                         <X size={15} />
                       </button>
 
-                      <h2 className="text-sm font-semibold tracking-tight text-neutral-800 dark:text-neutral-200 flex items-center gap-2 mb-1">
-                        <Camera size={14} className="text-[#E30013]" />
-                        编辑当前幻灯片图片
-                      </h2>
-                      <p className="text-[10px] text-neutral-400 dark:text-neutral-500 mb-4">
-                        修改幻灯片：<span className="font-semibold text-neutral-600 dark:text-neutral-300">{editingSlideInfo.title}</span>
-                      </p>
-
-                      {/* Preview Image */}
-                      <div className="relative aspect-video rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-800/80 bg-neutral-100 dark:bg-neutral-950 mb-5 shadow-sm group">
-                        <img
-                          src={slideEditUrlInput}
-                          alt="Preview"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <span className="text-[10px] text-white font-medium bg-black/50 px-2 py-1 rounded-md">实时预览</span>
-                        </div>
+                      <div className="shrink-0 p-4 pb-2">
+                        <h2 className="text-sm font-semibold tracking-tight text-neutral-800 dark:text-neutral-200 flex items-center gap-2 mb-1 pr-8">
+                          <Camera size={14} className="text-[#E30013]" />
+                          编辑当前幻灯片图片
+                        </h2>
+                        <p className="text-[10px] text-neutral-400 dark:text-neutral-500">
+                          修改幻灯片：<span className="font-semibold text-neutral-600 dark:text-neutral-300">{editingSlideInfo.title}</span>
+                        </p>
                       </div>
 
-                      <div className="space-y-4">
-                        {/* Local Upload Section */}
-                        <div className="space-y-1.5">
-                          <label className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block">
-                            本地上传
-                          </label>
-                          <button
-                            onClick={() => slideFileInputRef.current?.click()}
-                            className="w-full flex flex-col items-center justify-center py-5 px-3 border border-dashed border-neutral-300 dark:border-neutral-700 hover:border-[#E30013]/60 dark:hover:border-[#E30013]/60 rounded-xl transition-colors bg-neutral-50/50 dark:bg-neutral-900/30 cursor-pointer text-neutral-600 dark:text-neutral-400 group"
-                          >
-                            <Camera className="w-5 h-5 text-neutral-400 group-hover:text-[#E30013] mb-1.5 transition-colors" />
-                            <span className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">选择本地图片文件</span>
-                            <span className="text-[8px] text-neutral-400 mt-1">支持常见图片格式，自动转换为内联数据</span>
-                          </button>
-                          <input
-                            type="file"
-                            ref={slideFileInputRef}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                const reader = new FileReader();
-                                reader.onload = (event) => {
-                                  if (event.target?.result) {
-                                    setSlideEditUrlInput(event.target.result as string);
-                                  }
-                                };
-                                reader.readAsDataURL(file);
-                              }
-                            }}
-                            className="hidden"
-                            accept="image/*"
+                      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-24">
+                        {/* Preview Image */}
+                        <div className="relative h-32 rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-800/80 bg-neutral-100 dark:bg-neutral-950 mb-3 shadow-sm group">
+                          <img
+                            src={slideEditUrlInput}
+                            alt="Preview"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
                           />
+                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span className="text-[10px] text-white font-medium bg-black/50 px-2 py-1 rounded-md">实时预览</span>
+                          </div>
                         </div>
 
-                        {/* Network Link Section */}
-                        <div className="space-y-1.5">
-                          <label className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block">
-                            或者：使用网络图片 URL
-                          </label>
-                          <input
-                            type="text"
-                            value={slideEditUrlInput}
-                            onChange={(e) => setSlideEditUrlInput(e.target.value)}
-                            placeholder="https://example.com/image.png"
-                            className="w-full text-xs px-3 py-2 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:border-[#E30013]/60 dark:focus:border-[#E30013]/60 text-neutral-800 dark:text-neutral-100"
-                          />
+                        <div className="space-y-4">
+                          {editingSlideInfo.pageIndex === 1 && (
+                            <div className="space-y-3">
+                              <div className="space-y-1.5">
+                                <label className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block">
+                                  按钮标题
+                                </label>
+                                <input
+                                  type="text"
+                                  value={slideEditTitleInput}
+                                  onChange={(e) => setSlideEditTitleInput(e.target.value)}
+                                  placeholder="输入按钮标题"
+                                  className="w-full text-xs px-3 py-2 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:border-[#E30013]/60 dark:focus:border-[#E30013]/60 text-neutral-800 dark:text-neutral-100"
+                                />
+                              </div>
+                              <div className="space-y-1.5">
+                                <label className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block">
+                                  展开说明文字
+                                </label>
+                                <textarea
+                                  value={slideEditDescInput}
+                                  onChange={(e) => setSlideEditDescInput(e.target.value)}
+                                  placeholder="输入点击按钮后展开的小字说明"
+                                  rows={3}
+                                  className="w-full text-xs px-3 py-2 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:border-[#E30013]/60 dark:focus:border-[#E30013]/60 text-neutral-800 dark:text-neutral-100 resize-none leading-relaxed"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Local Upload Section */}
+                          <div className="space-y-1.5">
+                            <label className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block">
+                              本地上传
+                            </label>
+                            <button
+                              onClick={() => slideFileInputRef.current?.click()}
+                              className="w-full flex flex-col items-center justify-center py-3 px-3 border border-dashed border-neutral-300 dark:border-neutral-700 hover:border-[#E30013]/60 dark:hover:border-[#E30013]/60 rounded-xl transition-colors bg-neutral-50/50 dark:bg-neutral-900/30 cursor-pointer text-neutral-600 dark:text-neutral-400 group"
+                            >
+                              <Camera className="w-5 h-5 text-neutral-400 group-hover:text-[#E30013] mb-1.5 transition-colors" />
+                              <span className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">选择本地图片文件</span>
+                              <span className="text-[8px] text-neutral-400 mt-1">支持常见图片格式，自动转换为内联数据</span>
+                            </button>
+                            <input
+                              type="file"
+                              ref={slideFileInputRef}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (event) => {
+                                    if (event.target?.result) {
+                                      setSlideEditUrlInput(event.target.result as string);
+                                    }
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                              className="hidden"
+                              accept="image/*"
+                            />
+                          </div>
+
+                          {/* Network Link Section */}
+                          <div className="space-y-1.5">
+                            <label className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block">
+                              或者：使用网络图片 URL
+                            </label>
+                            <input
+                              type="text"
+                              value={slideEditUrlInput}
+                              onChange={(e) => setSlideEditUrlInput(e.target.value)}
+                              placeholder="https://example.com/image.png"
+                              className="w-full text-xs px-3 py-2 border border-neutral-200 dark:border-neutral-800 rounded-xl bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:border-[#E30013]/60 dark:focus:border-[#E30013]/60 text-neutral-800 dark:text-neutral-100"
+                            />
+                          </div>
                         </div>
+
+                        {/* Submitting Message Success Toast inside Modal */}
+                        {slideSubmitMessage && (
+                          <div className="mt-4 p-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] text-center rounded-xl font-medium animate-pulse">
+                            {slideSubmitMessage}
+                          </div>
+                        )}
                       </div>
-
-                      {/* Submitting Message Success Toast inside Modal */}
-                      {slideSubmitMessage && (
-                        <div className="mt-4 p-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] text-center rounded-xl font-medium animate-pulse">
-                          {slideSubmitMessage}
-                        </div>
-                      )}
 
                       {/* Footer Buttons */}
-                      <div className="flex gap-2.5 mt-6 pt-4 border-t border-neutral-100 dark:border-neutral-800">
+                      <div className="absolute inset-x-0 bottom-0 z-30 flex gap-2.5 p-4 border-t border-neutral-100 dark:border-neutral-800 bg-white/98 dark:bg-neutral-900/98 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.12)]">
                         <button
                           onClick={() => setEditingSlideInfo(null)}
                           className="flex-1 px-4 py-2 text-xs font-semibold text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 rounded-xl border border-neutral-200 dark:border-neutral-800 transition-all cursor-pointer text-center"
@@ -3302,36 +3493,52 @@ export default function App() {
                           取消
                         </button>
                         <button
-                          onClick={() => {
+                          onClick={async () => {
                             const { pageIndex, slideIndex } = editingSlideInfo;
+                            const persistedUrl = await persistImageSourceInCode(
+                              getHallSlideImageKey(pageIndex, slideIndex),
+                              slideEditUrlInput,
+                            );
                             if (pageIndex === 1) {
                               const next = [...enterpriseSlides];
-                              next[slideIndex] = { ...next[slideIndex], url: slideEditUrlInput };
+                              const persistedTitle = slideEditTitleInput.trim() || next[slideIndex].title;
+                              const persistedDesc = slideEditDescInput.trim();
+                              await persistSlideTextInCode(
+                                getHallSlideImageKey(pageIndex, slideIndex),
+                                persistedTitle,
+                                persistedDesc,
+                              );
+                              next[slideIndex] = {
+                                ...next[slideIndex],
+                                title: persistedTitle,
+                                desc: persistedDesc,
+                                url: persistedUrl
+                              };
                               setEnterpriseSlides(next);
                               safeLocalStorage.setItem("hall_enterprise_slides", JSON.stringify(next));
                             } else if (pageIndex === 2) {
                               const next = [...digitalSlides];
-                              next[slideIndex] = { ...next[slideIndex], url: slideEditUrlInput };
+                              next[slideIndex] = { ...next[slideIndex], url: persistedUrl };
                               setDigitalSlides(next);
                               safeLocalStorage.setItem("hall_digital_slides", JSON.stringify(next));
                             } else if (pageIndex === 3) {
                               const next = [...spaceSlides];
-                              next[slideIndex] = { ...next[slideIndex], url: slideEditUrlInput };
+                              next[slideIndex] = { ...next[slideIndex], url: persistedUrl };
                               setSpaceSlides(next);
                               safeLocalStorage.setItem("hall_space_slides", JSON.stringify(next));
                             } else if (pageIndex === 4) {
                               const next = [...loanSlides];
-                              next[slideIndex] = { ...next[slideIndex], url: slideEditUrlInput };
+                              next[slideIndex] = { ...next[slideIndex], url: persistedUrl };
                               setLoanSlides(next);
                               safeLocalStorage.setItem("hall_loan_slides", JSON.stringify(next));
                             } else if (pageIndex === 5) {
                               const next = [...elderlySlides];
-                              next[slideIndex] = { ...next[slideIndex], url: slideEditUrlInput };
+                              next[slideIndex] = { ...next[slideIndex], url: persistedUrl };
                               setElderlySlides(next);
                               safeLocalStorage.setItem("hall_elderly_slides", JSON.stringify(next));
                             } else if (pageIndex === 6) {
                               const next = [...vipSlides];
-                              next[slideIndex] = { ...next[slideIndex], url: slideEditUrlInput };
+                              next[slideIndex] = { ...next[slideIndex], url: persistedUrl };
                               setVipSlides(next);
                               safeLocalStorage.setItem("hall_vip_slides", JSON.stringify(next));
                             }
@@ -6467,12 +6674,16 @@ export default function App() {
                                 {/* Action Buttons */}
                                 <div className="flex items-center gap-2 pt-1">
                                   <button
-                                    onClick={() => {
+                                    onClick={async () => {
+                                      const persistedImg = await persistImageSourceInCode(
+                                        `benchmark.${activeBenchmarkTab}.${cardIdx}`,
+                                        editImg,
+                                      );
                                       const updatedTabs = [...benchmarkTabs];
                                       updatedTabs[activeBenchmarkTab].cards[cardIdx] = {
                                         title: editTitle,
                                         desc: editDesc,
-                                        img: editImg
+                                        img: persistedImg
                                       };
                                       setBenchmarkTabs(updatedTabs);
                                       safeLocalStorage.setItem("benchmark_tabs_data", JSON.stringify(updatedTabs));
